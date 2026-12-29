@@ -143,6 +143,15 @@ private val ART_CORNER = 8.dp
 /** Distance that makes a horizontal drag an intentional track change. */
 private val TRACK_SWIPE_THRESHOLD = 72.dp
 
+/** Distance that makes a downward drag an intentional dismiss and stop. */
+private val DISMISS_SWIPE_THRESHOLD = 36.dp
+
+/** Downward flick speed (dp/s) that dismisses the mini player even on a short drag. */
+private val DISMISS_FLING_VELOCITY = 500.dp
+
+/** Downward drag distance over which the mini player fades out. */
+private val DISMISS_FADE_DISTANCE = 84.dp
+
 /**
  * How much further a drag may go sideways than up and still be a pull. A
  * thumb swiping up from the bottom of the screen travels on an arc, and judged
@@ -215,6 +224,8 @@ internal fun Modifier.miniPlayerGestures(
     pull: MiniPlayerPull?,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    /** Called when the user swipes down to close the mini player and stop playback. */
+    onDismiss: (() -> Unit)? = null,
     /** Listening in a party whose host holds the controls. Swipes say so instead of skipping. */
     locked: Boolean = false,
     onBlocked: () -> Unit = {},
@@ -225,15 +236,21 @@ internal fun Modifier.miniPlayerGestures(
     val currentPull by rememberUpdatedState(pull)
     val currentOnNext by rememberUpdatedState(onNext)
     val currentOnPrevious by rememberUpdatedState(onPrevious)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentLocked by rememberUpdatedState(locked)
     val currentOnBlocked by rememberUpdatedState(onBlocked)
     val scope = rememberCoroutineScope()
     // Read at draw only, in the layer below: a pull moves the bar without
     // recomposing it.
     val lift = remember { mutableFloatStateOf(0f) }
+    val dismissOffset = remember { mutableFloatStateOf(0f) }
     val settle = remember { arrayOfNulls<Job>(1) }
+    val dismissSettle = remember { arrayOfNulls<Job>(1) }
     return pointerInput(Unit) {
         val trackThreshold = TRACK_SWIPE_THRESHOLD.toPx()
+        val dismissThreshold = DISMISS_SWIPE_THRESHOLD.toPx()
+        val dismissFlingVelocity = DISMISS_FLING_VELOCITY.toPx()
+        val dismissFadeDistance = DISMISS_FADE_DISTANCE.toPx()
         val liftEase = PULL_LIFT_EASE.toPx()
         val maxVelocity = viewConfiguration.maximumFlingVelocity
         awaitEachGesture {
@@ -241,7 +258,8 @@ internal fun Modifier.miniPlayerGestures(
             val pointer = down.id
             // Up to the slop: which way this is heading, or nothing at all.
             var start: PointerInputChange? = null
-            var vertical = false
+            var pullUp = false
+            var pullDown = false
             while (start == null) {
                 val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer }
                     ?: return@awaitEachGesture
@@ -249,18 +267,75 @@ internal fun Modifier.miniPlayerGestures(
                 if (!change.pressed || change.isConsumed) return@awaitEachGesture
                 val moved = change.position - down.position
                 if (moved.getDistance() < viewConfiguration.touchSlop) continue
-                vertical = moved.y < 0f && abs(moved.x) < -moved.y * PULL_BIAS
-                // Downwards has nothing to do on the bar, and nor has a pull
-                // with no player to pull: left as they always were, a drag that
-                // ends inside the bar still counts as its tap.
-                if (!vertical && abs(moved.x) < abs(moved.y)) return@awaitEachGesture
-                if (vertical && currentPull == null) return@awaitEachGesture
+                pullUp = moved.y < 0f && abs(moved.x) < -moved.y * PULL_BIAS
+                pullDown = moved.y > 0f && abs(moved.x) < moved.y * PULL_BIAS
+                // A pull with no player to pull, or a downward drag with no
+                // dismiss handler, is left as it always was: a drag that ends
+                // inside the bar still counts as its tap.
+                if (!pullUp && !pullDown && abs(moved.x) < abs(moved.y)) return@awaitEachGesture
+                if (pullUp && currentPull == null) return@awaitEachGesture
+                if (pullDown && currentOnDismiss == null) return@awaitEachGesture
                 change.consume()
                 start = change
             }
             val slopped = start ?: return@awaitEachGesture
 
-            if (!vertical) {
+            if (pullDown) {
+                dismissSettle[0]?.cancel()
+                val tracker = VelocityTracker()
+                tracker.addPointerInputChange(down)
+                tracker.addPointerInputChange(slopped)
+                var draggedDown = (slopped.position.y - down.position.y).coerceAtLeast(0f)
+                dismissOffset.floatValue = draggedDown
+                val finished = drag(pointer) { change ->
+                    val delta = change.positionChange().y
+                    change.consume()
+                    tracker.addPointerInputChange(change)
+                    draggedDown = (draggedDown + delta).coerceAtLeast(0f)
+                    dismissOffset.floatValue = draggedDown
+                }
+                val velocityY = if (finished) {
+                    tracker.calculateVelocity().y.coerceIn(-maxVelocity, maxVelocity)
+                } else {
+                    0f
+                }
+                val shouldDismiss = finished && (draggedDown >= dismissThreshold || velocityY >= dismissFlingVelocity)
+                if (shouldDismiss) {
+                    if (currentLocked) {
+                        currentOnBlocked()
+                    } else {
+                        val from = dismissOffset.floatValue
+                        // Stop music and close immediately, while continuing the
+                        // downward slide for the frame before the bar leaves.
+                        dismissSettle[0] = scope.launch {
+                            animate(
+                                initialValue = from,
+                                targetValue = maxOf(from, dismissFadeDistance),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                            ) { value, _ -> dismissOffset.floatValue = value }
+                        }
+                        currentOnDismiss?.invoke()
+                        return@awaitEachGesture
+                    }
+                }
+                val from = dismissOffset.floatValue
+                dismissSettle[0] = scope.launch {
+                    animate(
+                        initialValue = from,
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.7f,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ) { value, _ -> dismissOffset.floatValue = value }
+                }
+                return@awaitEachGesture
+            }
+
+            if (!pullUp) {
                 var dragged = slopped.position.x - down.position.x
                 // Read before consuming: a consumed change reports no movement.
                 val finished = drag(pointer) { change ->
@@ -313,7 +388,14 @@ internal fun Modifier.miniPlayerGestures(
                 ) { value, _ -> lift.floatValue = value }
             }
         }
-    }.graphicsLayer { translationY = -lift.floatValue }
+    }.graphicsLayer {
+        val downDrag = dismissOffset.floatValue
+        translationY = -lift.floatValue + downDrag
+        if (downDrag > 0f) {
+            val progress = (downDrag / DISMISS_FADE_DISTANCE.toPx()).coerceIn(0f, 1f)
+            alpha = 1f - progress * 0.6f
+        }
+    }
 }
 
 /**
@@ -359,6 +441,8 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    /** Closes the mini player and stops playback immediately on downward swipe. */
+    onDismiss: (() -> Unit)? = null,
     /** @see com.music.bitchord.data.listentogether.ListenTogether.State.controlsLocked */
     controlsLocked: Boolean = false,
     onBlockedControl: () -> Unit = {},
@@ -398,6 +482,12 @@ fun MiniPlayer(
                 onPrevious = {
                     haptics.play(Haptic.SkipPrevious)
                     onPrevious()
+                },
+                onDismiss = onDismiss?.let { dismiss ->
+                    {
+                        if (!isPlaying) haptics.play(Haptic.Pause)
+                        dismiss()
+                    }
                 },
                 locked = controlsLocked,
                 onBlocked = onBlockedControl,

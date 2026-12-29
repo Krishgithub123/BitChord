@@ -174,6 +174,7 @@ import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.AppFont
+import com.music.bitchord.data.settings.LyricsHighlightStyle
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
@@ -277,6 +278,7 @@ fun SettingsScreen(
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
     val liquidGlassSupported = isGlassSupported()
     val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
+    val lyricsHighlightStyle by AppSettings.lyricsHighlightStyle.collectAsStateWithLifecycle()
     val animatedCanvas by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val disableArtistVideo by AppSettings.disableArtistVideo.collectAsStateWithLifecycle()
     val canvasOverCellular by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
@@ -1626,6 +1628,20 @@ fun SettingsScreen(
             // sources are third-party services being reached on the user's
             // connection — which is the part worth being able to narrow.
             if (syncedLyrics) {
+                val lyricsStyleTitle = stringResource(R.string.lyrics_highlight_style)
+                row(lyricsStyleTitle, "lyrics", "word", "line", "highlight", "animation", "karaoke") {
+                    SettingsRow(
+                        icon = SfIcons.Animation,
+                        title = lyricsStyleTitle,
+                        subtitle = lyricsHighlightStyle.description(),
+                    )
+                    SegmentedControl(
+                        options = LyricsHighlightStyle.entries.map { it.localizedLabel() },
+                        selectedIndex = LyricsHighlightStyle.entries.indexOf(lyricsHighlightStyle),
+                        onSelect = { AppSettings.setLyricsHighlightStyle(LyricsHighlightStyle.entries[it]) },
+                        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                }
                 val lyricsBlurTitle = stringResource(R.string.blur_unfocused_lyrics)
                 row(lyricsBlurTitle, "lyrics", "blur") {
                     SettingsRow(
@@ -2631,6 +2647,22 @@ private fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_default_subtitle
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
+    },
+)
+
+@Composable
+private fun LyricsHighlightStyle.localizedLabel(): String = stringResource(
+    when (this) {
+        LyricsHighlightStyle.WORD_BY_WORD -> R.string.lyrics_highlight_word_by_word
+        LyricsHighlightStyle.LINE -> R.string.lyrics_highlight_line
+    },
+)
+
+@Composable
+private fun LyricsHighlightStyle.description(): String = stringResource(
+    when (this) {
+        LyricsHighlightStyle.WORD_BY_WORD -> R.string.lyrics_highlight_word_by_word_subtitle
+        LyricsHighlightStyle.LINE -> R.string.lyrics_highlight_line_subtitle
     },
 )
 

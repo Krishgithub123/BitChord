@@ -682,6 +682,9 @@ object AppSettings {
     /** Blurs unfocused lyric lines, keeping the active line sharp. */
     val lyricsBlur = MutableStateFlow(true)
 
+    /** Whether synced lyrics animate word by word or highlight the entire playing line. */
+    val lyricsHighlightStyle = MutableStateFlow(LyricsHighlightStyle.WORD_BY_WORD)
+
     /** Positive values delay synced lyrics; negative values bring them forward. */
     val lyricsOffsetMs = MutableStateFlow(0)
 
@@ -1364,6 +1367,9 @@ object AppSettings {
         glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
+        lyricsHighlightStyle.value = runCatching {
+            LyricsHighlightStyle.valueOf(prefs.getString(KEY_LYRICS_HIGHLIGHT_STYLE, null).orEmpty())
+        }.getOrDefault(LyricsHighlightStyle.WORD_BY_WORD)
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
@@ -2044,6 +2050,11 @@ object AppSettings {
     fun setLyricsBlur(value: Boolean) {
         lyricsBlur.value = value
         prefs.edit().putBoolean(KEY_LYRICS_BLUR, value).apply()
+    }
+
+    fun setLyricsHighlightStyle(value: LyricsHighlightStyle) {
+        lyricsHighlightStyle.value = value
+        prefs.edit().putString(KEY_LYRICS_HIGHLIGHT_STYLE, value.name).apply()
     }
 
     fun setLyricsOffsetMs(value: Int) {
@@ -2927,6 +2938,7 @@ object AppSettings {
     private const val KEY_GLASS_PERFORMANCE = "glass_performance"
     private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
+    private const val KEY_LYRICS_HIGHLIGHT_STYLE = "lyrics_highlight_style"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"

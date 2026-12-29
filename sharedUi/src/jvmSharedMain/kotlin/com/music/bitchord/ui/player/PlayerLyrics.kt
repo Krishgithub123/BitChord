@@ -139,6 +139,7 @@ import com.music.bitchord.data.lyrics.LyricAlignment
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.lyrics.translationLanguageName
+import com.music.bitchord.data.settings.LyricsHighlightStyle
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -258,7 +259,15 @@ private fun Modifier.alphaLayerWithOutset(alpha: () -> Float, outset: Dp): Modif
     val bounds = Rect(-outsetPx, -outsetPx, size.width + outsetPx, size.height + outsetPx)
     val paint = Paint()
     onDrawWithContent {
-        paint.alpha = alpha()
+        val currentAlpha = alpha().coerceIn(0f, 1f)
+        if (currentAlpha >= 0.999f) {
+            drawContent()
+            return@onDrawWithContent
+        }
+        if (currentAlpha <= 0.001f) {
+            return@onDrawWithContent
+        }
+        paint.alpha = currentAlpha
         val canvas = drawContext.canvas
         canvas.saveLayer(bounds, paint)
         try {
@@ -929,6 +938,9 @@ private fun SweptLyricLine(
     }
 
     val right = alignsRight(line.text, alignEnd, laneLocked)
+    val currentDimAlpha by rememberUpdatedState(dimAlpha)
+    val currentColorAlpha by rememberUpdatedState(color.alpha)
+    val opaqueColor = color.copy(alpha = 1f)
     Box(
         modifier.lyricParticles(layout, translationProgress, glowRoom),
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
@@ -936,11 +948,16 @@ private fun SweptLyricLine(
         Text(
             text = line.text,
             style = style,
-            color = color.copy(alpha = dimAlpha),
+            color = opaqueColor,
             maxLines = maxLines,
             overflow = overflow,
             onTextLayout = { layout = it },
-            modifier = riseAgainst(room),
+            modifier = Modifier
+                .alphaLayerWithOutset(
+                    alpha = { currentColorAlpha * currentDimAlpha },
+                    outset = if (glowRoom > 0.dp) 0.dp else GLOW_ROOM,
+                )
+                .then(riseAgainst(room)),
         )
         if (glowAlpha > 0.01f) {
             val glowAlphaLayer = if (glowLayerOutset > 0.dp) {
@@ -1899,9 +1916,11 @@ internal fun LyricsPanel(
 
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
+    val lyricsHighlightStyle by PlayerSettings.lyricsHighlightStyle.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val wordByWord = lyricsHighlightStyle == LyricsHighlightStyle.WORD_BY_WORD
 
-    val glowing = !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
+    val glowing = wordByWord && !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
         renderEffectBlurSupported
 
     LaunchedEffect(listState) {
@@ -2468,6 +2487,7 @@ internal fun LyricsPanel(
                         synced = isSynced,
                         browsing = browsing,
                         picking = picking,
+                        wordByWord = wordByWord,
                         glowAlpha = glow,
                         room = GLOW_ROOM,
                         alignEnd = alignEnd,
@@ -2485,6 +2505,7 @@ internal fun LyricsPanel(
                             sung = sung,
                             synced = isSynced,
                             browsing = browsing,
+                            wordByWord = wordByWord,
                             glowAlpha = 0f,
                             room = 0.dp,
                             alignEnd = alignEnd,
@@ -2523,6 +2544,7 @@ internal fun LyricsPanel(
                                 sung = sung,
                                 synced = isSynced,
                                 browsing = browsing,
+                                wordByWord = wordByWord,
                                 // No bloom on the second voice. The glow marks
                                 // what is being sung *at you*; putting it on both
                                 // makes the row read as two equal lines, which is
@@ -2554,6 +2576,7 @@ internal fun LyricsPanel(
                                         sung = sung,
                                         synced = isSynced,
                                         browsing = browsing,
+                                        wordByWord = wordByWord,
                                         glowAlpha = 0f,
                                         room = 0.dp,
                                         alignEnd = alignEnd,
@@ -2597,6 +2620,7 @@ private fun PanelVoice(
     synced: Boolean,
     browsing: Boolean,
     picking: Boolean = false,
+    wordByWord: Boolean = true,
     glowAlpha: Float,
     room: Dp,
     /** Whether this line is one of the right-hand voice's; see [LyricAlignment]. */
@@ -2618,7 +2642,8 @@ private fun PanelVoice(
         val vazirmatn = Font(Res.font.vazirmatn_regular)
         remember(style, vazirmatn) { style.copy(fontFamily = FontFamily(vazirmatn)) }
     } else style
-    if (line.isWordSynced && !browsing) {
+    val useWordSweep = wordByWord && line.isWordSynced
+    if (useWordSweep && !browsing) {
         // Every word-synced line goes through the sweep, not just the playing
         // one — a line that has already been sung is fully revealed and one
         // still to come is not, which falls out of the same arithmetic.
@@ -2647,7 +2672,7 @@ private fun PanelVoice(
             translationProgress = translationProgress,
             color = Color.White,
         )
-    } else if (line.isWordSynced) {
+    } else if (useWordSweep) {
         // Browsing: keep the sweep so sung lines stay fully lit and unsung
         // ones stay dim. The active line keeps its glow and feather while
         // browsing or picking; only the unfocused-row blur is removed there.
@@ -2672,8 +2697,8 @@ private fun PanelVoice(
             color = Color.White,
         )
     } else {
-        // No word timings, so there is no sweep to light the words as they are
-        // sung: the line lights whole, the moment it starts.
+        // No word timings (or line-highlight mode selected): the whole line
+        // highlights together when it becomes active.
         //
         // It still has to hold itself back until then. The parent's falloff
         // alone left a line not yet sung reading brighter here than the same
@@ -2685,13 +2710,20 @@ private fun PanelVoice(
             targetValue = if (!synced || sung || isActive) 1f else UNSUNG_ALPHA,
             label = "lyricLit",
         )
+        val currentLit by rememberUpdatedState(lit)
         var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
         Text(
             text = line.text,
             style = lyricStyle,
-            color = Color.White.copy(alpha = lit),
+            color = Color.White,
             onTextLayout = { layout = it },
-            modifier = modifier.lyricParticles(layout, translationProgress, room).padding(room),
+            modifier = modifier
+                .lyricParticles(layout, translationProgress, room)
+                .alphaLayerWithOutset(
+                    alpha = { currentLit },
+                    outset = if (room > 0.dp) 0.dp else GLOW_ROOM,
+                )
+                .padding(room),
         )
     }
 }
@@ -2997,7 +3029,9 @@ private fun CurrentLyricLine(
     // rows put it on the left (mirrored) and right-align the text.
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
-    val glowing = !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
+    val lyricsHighlightStyle by PlayerSettings.lyricsHighlightStyle.collectAsStateWithLifecycle()
+    val wordByWord = lyricsHighlightStyle == LyricsHighlightStyle.WORD_BY_WORD
+    val glowing = wordByWord && !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
         renderEffectBlurSupported
     val glow by animateFloatAsState(
         targetValue = if (glowing) GLOW_ALPHA else 0f,
@@ -3048,7 +3082,7 @@ private fun CurrentLyricLine(
             modifier = Modifier.weight(1f, fill = false),
         ) { (itemIndex, lineItem, lineText) ->
             val itemInstrumental = lineItem == null || lineItem.isGap
-            val swept = lineItem?.takeIf { !itemInstrumental && it.isWordSynced }
+            val swept = lineItem?.takeIf { wordByWord && !itemInstrumental && it.isWordSynced }
             // Each line carries its own fade, read against its own end: the line
             // leaving the strip is already faded out and stays that way while it
             // slides off, and the one arriving is at full strength from its

@@ -1243,6 +1243,16 @@
 
     <string name="blur_unfocused_lyrics_subtitle">Keeps the spotlight on the current line</string>
 
+    <string name="lyrics_highlight_style">Lyrics highlight style</string>
+
+    <string name="lyrics_highlight_word_by_word">Word by word</string>
+
+    <string name="lyrics_highlight_word_by_word_subtitle">Animate lyrics across each word as it is sung</string>
+
+    <string name="lyrics_highlight_line">Line highlight</string>
+
+    <string name="lyrics_highlight_line_subtitle">Highlight the entire playing line at once</string>
+
 
     <string name="lyrics_debug_logs">Lyrics debug logs</string>
 

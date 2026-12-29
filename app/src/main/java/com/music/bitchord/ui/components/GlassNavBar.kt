@@ -103,6 +103,8 @@ fun GlassNavBar(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    /** Closes the docked mini player and stops playback immediately on downward swipe. */
+    onDismiss: (() -> Unit)? = null,
     /** @see com.music.bitchord.data.listentogether.ListenTogether.State.controlsLocked */
     controlsLocked: Boolean = false,
     onBlockedControl: () -> Unit = {},
@@ -165,6 +167,7 @@ fun GlassNavBar(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onExpand = onExpand,
+                    onDismiss = onDismiss,
                     controlsLocked = controlsLocked,
                     onBlockedControl = onBlockedControl,
                     dock = dock,
@@ -187,6 +190,7 @@ fun GlassNavBar(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onExpand = onExpand,
+                    onDismiss = onDismiss,
                     controlsLocked = controlsLocked,
                     onBlockedControl = onBlockedControl,
                     dock = dock,
@@ -309,6 +313,7 @@ private fun GlassNowPlaying(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    onDismiss: (() -> Unit)?,
     controlsLocked: Boolean,
     onBlockedControl: () -> Unit,
     dock: PlayerDock?,
@@ -368,6 +373,12 @@ private fun GlassNowPlaying(
                 onPrevious = {
                     haptics.play(Haptic.SkipPrevious)
                     onPrevious()
+                },
+                onDismiss = onDismiss?.let { dismiss ->
+                    {
+                        if (!isPlaying) haptics.play(Haptic.Pause)
+                        dismiss()
+                    }
                 },
                 locked = controlsLocked,
                 onBlocked = onBlockedControl,

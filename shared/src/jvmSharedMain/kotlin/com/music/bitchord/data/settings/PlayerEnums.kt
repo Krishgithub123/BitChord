@@ -45,3 +45,12 @@ enum class LastPlayerScreen {
     LYRICS,
     QUEUE,
 }
+
+/** How synced lyrics highlight the currently playing line. */
+enum class LyricsHighlightStyle {
+    /** Word-by-word karaoke sweep animation when word timings are available. */
+    WORD_BY_WORD,
+
+    /** Highlights the whole playing line at once instead of animating word by word. */
+    LINE,
+}

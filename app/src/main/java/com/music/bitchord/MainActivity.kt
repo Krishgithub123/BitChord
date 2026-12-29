@@ -1252,6 +1252,13 @@ private fun BitChordApp(
             }
         }
     }
+    val dismissMiniPlayer: () -> Unit = {
+        controller?.let { c ->
+            c.pause()
+            c.stop()
+            c.clearMediaItems()
+        }
+    }
     val shuffleEnabled by QueueShuffle.enabled.collectAsStateWithLifecycle()
     // For the version switch's "there is no other version" notice.
     val versionContext = LocalContext.current
@@ -4568,6 +4575,7 @@ private fun BitChordApp(
                             } else {
                                 playerSheetMotion::open
                             },
+                            onDismiss = dismissMiniPlayer,
                             controlsLocked = controlsLocked,
                             onBlockedControl = showHostOnlyNotice,
                             dock = activeDock,
@@ -4608,6 +4616,7 @@ private fun BitChordApp(
                                 } else {
                                     playerSheetMotion::open
                                 },
+                                onDismiss = dismissMiniPlayer,
                                 controlsLocked = controlsLocked,
                                 onBlockedControl = showHostOnlyNotice,
                                 dock = activeDock,
