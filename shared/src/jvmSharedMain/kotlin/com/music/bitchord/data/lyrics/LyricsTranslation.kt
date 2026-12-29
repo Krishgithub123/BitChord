@@ -5,6 +5,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
@@ -290,6 +291,68 @@ object LyricsTranslation {
             lines = rebuild(lines, slots, romanized),
             sourceLanguage = source,
             fromCache = false,
+        )
+    }
+
+    private val combiningMarksRegex = Regex("\\p{M}+")
+
+    /**
+     * Returns true when any lyric line (lead or backing vocal) contains a
+     * letter outside Latin (English/Hinglish) and Devanagari (Hindi).
+     */
+    fun hasDisallowedScript(lines: List<LyricLine>): Boolean = lines.any { line ->
+        hasDisallowedScript(line.text) ||
+            (line.background?.text?.let(::hasDisallowedScript) == true)
+    }
+
+    internal fun hasDisallowedScript(text: String): Boolean = text.codePoints().anyMatch { codePoint ->
+        if (!Character.isLetter(codePoint)) return@anyMatch false
+        val script = Character.UnicodeScript.of(codePoint)
+        script != Character.UnicodeScript.LATIN &&
+            script != Character.UnicodeScript.DEVANAGARI
+    }
+
+    /** Strips IAST/transliteration diacritics so auto-romanized lyrics read cleanly in ASCII Latin. */
+    internal fun stripLatinDiacritics(text: String): String =
+        Normalizer.normalize(
+            text.replace('ṁ', 'n')
+                .replace('ṃ', 'n')
+                .replace('Ṁ', 'N')
+                .replace('Ṃ', 'N'),
+            Normalizer.Form.NFD,
+        ).replace(combiningMarksRegex, "")
+
+    /**
+     * Leaves Hindi (Devanagari), Hinglish, and English (Latin) lyrics untouched,
+     * and romanizes Punjabi (Gurmukhi), Urdu (Arabic), and any other script
+     * into readable Latin script while preserving line and word timings.
+     * Falls back to [lines] if offline or romanization fails.
+     */
+    suspend fun romanizeToLatin(
+        trackId: String,
+        lines: List<LyricLine>,
+    ): List<LyricLine> {
+        if (lines.isEmpty() || !hasDisallowedScript(lines)) return lines
+        return when (val result = romanize(trackId, lines, "en")) {
+            is RomanizationResult.Romanized -> result.lines.map { line ->
+                line.withNormalizedRomanization()
+            }
+            RomanizationResult.AlreadyRomanized,
+            RomanizationResult.Unavailable,
+            -> lines
+        }
+    }
+
+    private fun LyricLine.withNormalizedRomanization(): LyricLine {
+        val cleanText = stripLatinDiacritics(text)
+        return copy(
+            text = cleanText,
+            words = if (words.size == 1 && timingSource != null) {
+                listOf(words[0].copy(text = cleanText))
+            } else {
+                words
+            },
+            background = background?.withNormalizedRomanization(),
         )
     }
 

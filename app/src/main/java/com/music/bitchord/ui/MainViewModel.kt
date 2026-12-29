@@ -39,6 +39,7 @@ import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.navigation.AppNavigator
 import com.music.bitchord.data.innertube.Innertube
@@ -473,13 +474,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var embeddedPlain: List<LyricLine>? = null
             if (localUri != null) {
                 EmbeddedLyrics.forUri(getApplication(), localUri)?.let { embedded ->
-                    _lyrics.value = embedded
+                    val normalizedEmbedded = LyricsTranslation.romanizeToLatin(videoId, embedded)
+                    _lyrics.value = normalizedEmbedded
                     // No source to name: what the file records is the lyrics,
                     // not which of the eight services they came from months ago.
                     _lyricsSource.value = null
                     _lyricsChecked.value = true
-                    if (EmbeddedLyrics.isSynced(embedded)) return@launch
-                    embeddedPlain = embedded
+                    if (EmbeddedLyrics.isSynced(normalizedEmbedded)) return@launch
+                    embeddedPlain = normalizedEmbedded
                 }
             }
             if (durationMs <= 0L) {
@@ -505,7 +507,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _lyrics.value = embeddedPlain
                 _lyricsSource.value = null
             } else {
-                _lyrics.value = selected?.lines
+                _lyrics.value = selected?.lines?.let { lines ->
+                    LyricsTranslation.romanizeToLatin(videoId, lines)
+                }
                 _lyricsSource.value = selected?.source
             }
             _lyricsChecked.value = true
@@ -598,9 +602,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun showLyricsResult(result: LyricsRepository.Result) {
-        _lyrics.value = result.lines
+        val generation = lyricsGeneration
+        val videoId = currentLyricsRequest?.videoId
+        if (videoId == null || !LyricsTranslation.hasDisallowedScript(result.lines)) {
+            _lyrics.value = result.lines
+            _lyricsSource.value = result.source
+            _lyricsChecked.value = true
+            return
+        }
+        _lyrics.value = null
         _lyricsSource.value = result.source
-        _lyricsChecked.value = true
+        _lyricsChecked.value = false
+        viewModelScope.launch {
+            val normalized = LyricsTranslation.romanizeToLatin(videoId, result.lines)
+            if (generation != lyricsGeneration || selectedLyricsSource != result.source) return@launch
+            _lyrics.value = normalized
+            _lyricsSource.value = result.source
+            _lyricsChecked.value = true
+        }
     }
 
     private val _account = MutableStateFlow<Account?>(null)
