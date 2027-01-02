@@ -18,6 +18,7 @@ object EnhancedLrc {
 
     /** Empty when [lrc] carries no word stamps — the caller can then fall back. */
     fun parse(lrc: String): List<LyricLine> {
+        val offsetMs = parseLrcOffsetMs(lrc)
         // `[bg:…]` rows have no line stamp and ride on the row above, see [lrcRows].
         val rows = lrcRows(lrc) { LINE.matches(it.trim()) }
             .mapNotNull { row ->
@@ -59,11 +60,11 @@ object EnhancedLrc {
             val words = wordsFromRuns(runs.withoutClosingStamps())
             if (words.isEmpty()) return@mapIndexedNotNull null
             LyricLine(
-                timeMs = minOf(row.timeMs, words.first().startMs),
+                timeMs = words.first().startMs,
                 text = words.joinToString(" ") { it.text },
                 words = words,
             ).withBackgroundRows(row.backgrounds)
-        }.withInstrumentalGaps()
+        }.shiftedByLrcOffset(offsetMs).sortedBy { it.timeMs }.withInstrumentalGaps()
     }
 
     private class Row(

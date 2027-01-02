@@ -168,7 +168,10 @@ internal class PlayerArtwork(
      * for as long as the decode took. That is longest for local files: a
      * MediaStore album-art URI has no disk cache to come from.
      */
-    val lastCover: MemoryCache.Key? get() = shown ?: holdOver
+    private val canHoldOver: Boolean
+        get() = url != null && !(failed && attempt >= ART_RETRIES)
+
+    val lastCover: MemoryCache.Key? get() = shown ?: holdOver.takeIf { canHoldOver }
 
     /**
      * The one request for this cover, built once.
@@ -189,7 +192,9 @@ internal class PlayerArtwork(
         val attempt = attempt
         playerCoverRequest(context, url)
             // Not part of the cache key, so the AutoMix prepared cover still shares it.
-            .placeholderMemoryCacheKey(holdOver)
+            // Cleared once the track has no URL or all retries failed so the previous
+            // song's thumbnail cannot stay stuck on screen.
+            .placeholderMemoryCacheKey(holdOver.takeIf { canHoldOver })
             // What makes a retry a new request as far as Coil's model comparison
             // is concerned. Only from the second go onwards, so the ordinary
             // request keeps the memory-cache identity of the AutoMix prepared cover

@@ -128,6 +128,62 @@ internal fun LyricLine.withBackgroundRows(bodies: List<String>): LyricLine =
     }
 
 private val BACKGROUND_TAG = Regex("""^\s*\[bg:(.*)]\s*$""", RegexOption.IGNORE_CASE)
+private val OFFSET_TAG = Regex("""^\s*\[offset:\s*([+-]?\d+)\s*]\s*$""", RegexOption.IGNORE_CASE)
+
+/**
+ * Overall timestamp adjustment declared by `[offset:±ms]` in an LRC header.
+ *
+ * Per the LRC format spec, a positive offset shifts lyrics **earlier** (smaller
+ * timestamps) and a negative offset shifts them **later** (larger timestamps).
+ * When multiple offset tags appear, the last one wins.
+ */
+internal fun parseLrcOffsetMs(lrc: String): Long {
+    var offset = 0L
+    for (line in lrc.lineSequence()) {
+        val raw = OFFSET_TAG.matchEntire(line)?.groupValues?.get(1) ?: continue
+        raw.toLongOrNull()?.let { offset = it }
+    }
+    return offset
+}
+
+/** The last valid `[offset:±ms]` header line in [lrc], if any. */
+internal fun lrcOffsetTag(lrc: String): String? {
+    var tag: String? = null
+    for (line in lrc.lineSequence()) {
+        val raw = OFFSET_TAG.matchEntire(line)?.groupValues?.get(1) ?: continue
+        if (raw.toLongOrNull() != null) tag = "[offset:$raw]"
+    }
+    return tag
+}
+
+/**
+ * Shift every timestamp in this list by `-offsetMs` (clamped to `>= 0L`),
+ * matching standard LRC `[offset:±ms]` semantics.
+ */
+internal fun List<LyricLine>.shiftedByLrcOffset(offsetMs: Long): List<LyricLine> {
+    if (offsetMs == 0L) return this
+    val deltaMs = -offsetMs
+    return map { it.shiftBy(deltaMs) }
+}
+
+private fun LyricLine.shiftBy(deltaMs: Long): LyricLine = copy(
+    timeMs = (timeMs + deltaMs).coerceAtLeast(0L),
+    sungUntilMs = sungUntilMs?.let { (it + deltaMs).coerceAtLeast(0L) },
+    words = words.map { word ->
+        val newStart = (word.startMs + deltaMs).coerceAtLeast(0L)
+        val newEnd = (word.endMs + deltaMs).coerceAtLeast(newStart)
+        word.copy(
+            startMs = newStart,
+            endMs = newEnd,
+            syllables = word.syllables.map { syl ->
+                val sylStart = (syl.startMs + deltaMs).coerceAtLeast(0L)
+                syl.copy(startMs = sylStart, endMs = (syl.endMs + deltaMs).coerceAtLeast(sylStart))
+            },
+        )
+    },
+    background = background?.shiftBy(deltaMs),
+    timingSource = timingSource?.shiftBy(deltaMs),
+)
 
 /**
  * Index of the word starting at character [offset] in the joined text, or null

@@ -107,7 +107,7 @@ object LyricsPlus {
             val words = mergeSyllables(line.syllabus.orEmpty())
             val built = when {
                 words.isNotEmpty() -> LyricLine(
-                    timeMs = minOf(start, words.first().startMs),
+                    timeMs = words.first().startMs,
                     text = words.joinToString(" ") { it.text },
                     words = words,
                 )

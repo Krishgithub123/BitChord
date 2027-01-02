@@ -21,7 +21,7 @@ import kotlin.math.min
  */
 object KuGou {
 
-    private const val DURATION_TOLERANCE_SECONDS = 8
+    private const val DURATION_TOLERANCE_SECONDS = 5
 
     suspend fun lyrics(
         title: String,
@@ -33,8 +33,8 @@ object KuGou {
         val seconds = (durationMs / 1000).toInt()
 
         val candidate = searchSongs(keyword, seconds)?.firstNotNullOfOrNull { hash ->
-            searchLyrics(hash = hash)?.firstOrNull()
-        } ?: searchLyrics(keyword = keyword, seconds = seconds)?.firstOrNull()
+            searchLyrics(hash = hash)?.let { selectCandidate(it, seconds) }
+        } ?: searchLyrics(keyword = keyword, seconds = seconds)?.let { selectCandidate(it, seconds) }
             ?: return@withContext null
 
         val lrc = download(candidate.id, candidate.accesskey) ?: return@withContext null
@@ -123,6 +123,7 @@ object KuGou {
      * lyric that happens to contain a colon deep in the song is left alone.
      */
     fun String.stripCredits(): String {
+        val offsetTag = lrcOffsetTag(this)
         val lines = lineSequence().filter { STAMPED.matches(it) }.toList()
         if (lines.isEmpty()) return ""
         val headLimit = min(30, lines.lastIndex)
@@ -130,7 +131,8 @@ object KuGou {
         val body = lines.drop(headCut)
         val tailLimit = min(30, body.lastIndex)
         val tailCut = (0..tailLimit).firstOrNull { CREDIT.matches(body[body.lastIndex - it]) }?.let { it + 1 } ?: 0
-        return body.dropLast(tailCut).joinToString("\n")
+        val stripped = body.dropLast(tailCut).joinToString("\n")
+        return if (offsetTag != null && stripped.isNotEmpty()) "$offsetTag\n$stripped" else stripped
     }
 
     /**
@@ -161,6 +163,18 @@ object KuGou {
 
     private class Keyword(val query: String)
 
+    internal fun selectCandidate(candidates: List<Candidate>, seconds: Int): Candidate? {
+        if (candidates.isEmpty()) return null
+        if (seconds <= 0) return candidates.first()
+        val withDuration = candidates.filter { it.duration > 0L }
+        if (withDuration.isEmpty()) return candidates.first()
+        val targetMs = seconds * 1000L
+        val toleranceMs = DURATION_TOLERANCE_SECONDS * 1000L
+        return withDuration
+            .filter { abs(it.duration - targetMs) <= toleranceMs }
+            .minByOrNull { abs(it.duration - targetMs) }
+    }
+
     @Serializable
     private data class SearchSongResponse(val data: Data? = null) {
         @Serializable
@@ -174,7 +188,7 @@ object KuGou {
     private data class SearchLyricsResponse(val candidates: List<Candidate> = emptyList())
 
     @Serializable
-    private data class Candidate(val id: String, val accesskey: String)
+    internal data class Candidate(val id: String, val accesskey: String, val duration: Long = 0L)
 
     @Serializable
     private data class DownloadResponse(val content: String = "")

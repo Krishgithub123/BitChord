@@ -53,6 +53,8 @@ object LrcLib {
             ?.get("syncedLyrics")?.jsonPrimitive?.contentOrNull
     }
 
+    private const val DURATION_TOLERANCE_SECONDS = 5.0
+
     /**
      * Fuzzy fallback. Prefers whichever hit is closest in length to what we're
      * actually playing — same song, different edit, would drift otherwise.
@@ -64,14 +66,22 @@ object LrcLib {
             .build()
         val body = get(url.toString()) ?: return null
         val hits = json.parseToJsonElement(body) as? JsonArray ?: return null
-        return hits.mapNotNull { it as? JsonObject }
+        return selectBestSearchHit(hits, seconds)
+    }
+
+    internal fun selectBestSearchHit(hits: JsonArray, seconds: Int): String? =
+        hits.mapNotNull { it as? JsonObject }
             .filter { it["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.isNotBlank() == true }
+            .filter {
+                if (seconds <= 0) return@filter true
+                val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: return@filter false
+                d > 0.0 && abs(d - seconds) <= DURATION_TOLERANCE_SECONDS
+            }
             .minByOrNull {
-                val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                abs(d - seconds)
+                val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: return@minByOrNull Double.MAX_VALUE
+                if (seconds > 0) abs(d - seconds) else 0.0
             }
             ?.get("syncedLyrics")?.jsonPrimitive?.contentOrNull
-    }
 
     private fun get(url: String): String? {
         val request = Request.Builder().url(url).header("User-Agent", AGENT).build()
@@ -89,6 +99,7 @@ object LrcLib {
      * with nothing after it closes the final line, so it always survives.
      */
     fun parseLrc(lrc: String): List<LyricLine> {
+        val offsetMs = parseLrcOffsetMs(lrc)
         // `[bg:…]` rows carry no line stamp of their own; each rides on the
         // stamped row above it, see [lrcRows].
         val all = lrcRows(lrc) { STAMP.containsMatchIn(it) }.asSequence().flatMap { row ->
@@ -150,6 +161,8 @@ object LrcLib {
                 val sides = lineAlignments(voiced.map { it.first }, emptyMap())
                 voiced.mapIndexed { i, (voice, line) -> if (voice == null) line else line.copy(alignment = sides[i]) }
             }
+            .shiftedByLrcOffset(offsetMs)
+            .sortedBy { it.timeMs }
 
         val kept = all.filterIndexed { index, line ->
             if (!line.isGap) return@filterIndexed true

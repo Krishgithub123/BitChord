@@ -622,7 +622,9 @@ internal fun MiniPlayerArtwork(song: Song, autoMixArtwork: (@Composable (String?
     if (autoMixArtwork != null) {
         autoMixArtwork(model, modifier)
     } else {
-        AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+        androidx.compose.runtime.key(song.videoId, model) {
+            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+        }
     }
 }
 

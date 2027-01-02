@@ -38,4 +38,21 @@ class PlayerArtworkHoldOverTest {
         assertNull(art.request.placeholderMemoryCacheKey)
         assertNull(art.lastCover)
     }
+
+    @Test
+    fun nullUrlDoesNotHoldOverPreviousCover() {
+        val art = PlayerArtwork(null, PlatformContext.INSTANCE, previous)
+        assertNull(art.request.placeholderMemoryCacheKey)
+        assertNull(art.lastCover)
+    }
+
+    @Test
+    fun exhaustedRetriesClearHoldOverCover() {
+        val art = PlayerArtwork("content://media/external/audio/albumart/2", PlatformContext.INSTANCE, previous)
+        art.failed = true
+        repeat(3) { art.retry() }
+        art.failed = true
+        assertNull(art.request.placeholderMemoryCacheKey)
+        assertNull(art.lastCover)
+    }
 }

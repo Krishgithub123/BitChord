@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,6 +112,16 @@ internal class AutoMixCoverState(
                 armedCover = promoted?.takeIf { it.first == current }?.second?.base
             }
             if (promoted?.first == current) promoted = null
+            if (visual?.mixActive != true &&
+                active?.let { occurrence != it.outgoing && occurrence != it.incoming } == true
+            ) {
+                active = null
+                frozen = null
+                armedArt = null
+                armedCover = null
+                armedGeneration = null
+            }
+            if (promoted?.first != occurrence) promoted = null
         }
         current = occurrence
         currentArt = art
@@ -286,17 +297,19 @@ fun rememberMiniAutoMixArtwork(
 
     return { model, modifier ->
         AutoMixCover(cover.framesFor(occurrence, gate), modifier, blur = false) { artworkModifier ->
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onSuccess = { state ->
-                    if (occurrence != null && state.result.request.data == model) {
-                        displayed.rememberSuccess(occurrence, state, feed?.value)
-                    }
-                },
-                modifier = artworkModifier,
-            )
+            key(occurrence, model) {
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        if (occurrence != null && state.result.request.data == model) {
+                            displayed.rememberSuccess(occurrence, state, feed?.value)
+                        }
+                    },
+                    modifier = artworkModifier,
+                )
+            }
         }
     }
 }
@@ -388,12 +401,14 @@ internal fun DecodedCover(result: DecodedAutoMixCover, modifier: Modifier) {
 @Composable
 internal fun AutoMixPlayerCover(art: PlayerArtwork, frames: AutoMixCoverFrames?, modifier: Modifier) {
     AutoMixCover(frames, modifier, blur = true) { artworkModifier ->
-        AsyncImage(
-            model = art.request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            onState = art::onState,
-            modifier = artworkModifier,
-        )
+        key(art.url) {
+            AsyncImage(
+                model = art.request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onState = art::onState,
+                modifier = artworkModifier,
+            )
+        }
     }
 }

@@ -167,12 +167,8 @@ object TtmlLyrics {
             return LyricLine(timeMs = begin, text = text, sungUntilMs = end)
         }
 
-        // Prefer the paragraph's own stamp: Apple sets it a hair before the
-        // first syllable on lines that open with a soft consonant, and that
-        // lead-in is when the line should appear.
-        val begin = time(paragraph.getAttribute("begin")) ?: words.first().startMs
         return LyricLine(
-            timeMs = minOf(begin, words.first().startMs),
+            timeMs = words.first().startMs,
             text = words.joinToString(" ") { it.text },
             words = words,
             background = backing,

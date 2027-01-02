@@ -214,6 +214,20 @@ class AutoMixCoverTest {
         assertSame(next, full.framesFor(incoming, enabled.gate(automix = true))?.incoming)
     }
 
+    @Test
+    fun switchingToUnrelatedTrackOutsideMixClearsStaleFrames() {
+        val base = cover()
+        val next = cover()
+        val third = QueueEntryIdentity("c", null, 0)
+        val state = AutoMixCoverState({ base }, { next })
+        state.bind(incoming, null, visual)
+        state.update(visual)
+        assertNotNull(state.framesFor(incoming))
+        state.bind(third, null, visual.copy(phase = AutoMixVisualPhase.COMPLETED))
+        assertNull(state.framesFor(incoming))
+        assertNull(state.framesFor(third))
+    }
+
     private fun cover() = DecodedAutoMixCover(object : Image {
         override val width = 1
         override val height = 1

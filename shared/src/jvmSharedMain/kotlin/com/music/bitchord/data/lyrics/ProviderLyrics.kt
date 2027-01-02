@@ -107,7 +107,7 @@ object KaraokeLrc {
             val words = if (prefixed.sumOf { it.text.length } >= suffixed.sumOf { it.text.length }) prefixed else suffixed
             if (words.isEmpty()) return@mapNotNull null
             LyricLine(
-                timeMs = minOf(lineStart, words.first().startMs),
+                timeMs = words.first().startMs,
                 text = EnhancedLrc.decodeEntities(body.replace(WORD_TIME, "")).trim(),
                 words = words,
                 sungUntilMs = (lineStart + lineDuration).takeIf { lineDuration > 0 },
